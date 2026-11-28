@@ -1,0 +1,33 @@
+# Terraform関連（ステートファイル・キャッシュ・機密変数）
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# ビルド時に自動生成されるZipファイル
+*.zip
+
+# Python関連
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# OS・エディタ関連
+.DS_Store
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+#作業用
+memo*
