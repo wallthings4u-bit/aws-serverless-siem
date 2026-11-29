@@ -185,6 +185,33 @@ flowchart LR
     class ECR,TF aws
 ~~~
 
+### ローカル環境からの直接デプロイ（CI/CDを使わない場合）
+
+GitHub Actions を経由せずローカルから直接デプロイする場合、コンテナ Lambda（`threat_scanner`）用の ECR リポジトリ先行作成と Docker イメージのプッシュが必要です。
+
+1. **環境変数の設定とワークスペース選択**
+   `envs/dev.tfvars`（または `envs/prod.tfvars`）の `alert_email` を設定し、Terraform を初期化します。
+   ```bash
+   cd terraform && terraform init
+   terraform workspace select -or-create dev
+   ```
+
+2. **ECR リポジトリの作成とイメージプッシュ**
+   Docker を起動した状態で以下を実行します。
+   ```bash
+   terraform apply -target=aws_ecr_repository.threat_scanner -var-file="../envs/dev.tfvars"
+   ECR_REPO=\$(terraform output -raw ecr_repository_url)
+   aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin "\${ECR_REPO}"
+   docker build --platform linux/amd64 --provenance=false -t "\${ECR_REPO}:latest" ../src/threat_scanner
+   docker push "\${ECR_REPO}:latest"
+   ```
+
+3. **全リソースの作成**
+   ```bash
+   terraform apply -var-file="../envs/dev.tfvars"
+   ```
+   ※初回は SNS 承認メールの確認が必要です。また `prod` 環境の削除時は、事前に ECR イメージを削除してから `terraform destroy` を実行してください。
+
 ### 手動でのリソース削除（環境停止時）
 検証終了後にすべての AWS リソースを削除する場合は、以下のコマンドを実行します（バケット内のオブジェクトも含めて削除されるよう `force_destroy = true` を設定済みです）。
 
