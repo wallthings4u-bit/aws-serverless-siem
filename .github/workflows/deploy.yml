@@ -1,0 +1,80 @@
+name: Deploy Serverless SIEM
+
+# トリガー設定：mainブランチへのプッシュ時に自動実行
+on:
+  push:
+    branches:
+      - main
+
+# OIDC認証に必要な権限設定（長期アクセスキー不要の一時認証用）
+permissions:
+  id-token: write
+  contents: read
+
+# ワークフロー全体で共通利用する環境変数
+env:
+  AWS_REGION: ap-northeast-1
+  ENV: dev
+  ECR_REPOSITORY: aws-serverless-siem-dev-threat-scanner
+
+jobs:
+  deploy:
+    name: Security Scan, Build & Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. リポジトリの最新コードを取得
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Terraformコードのセキュリティ静的解析（脆弱性・設定ミスを事前検知）
+      - name: Run tfsec security scan
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: ./terraform
+
+      # 3. GitHub OIDCを使用してAWSの一時認証情報を取得
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::493309513612:role/aws-serverless-siem-dev-github-actions-role
+          aws-region: ${{ env.AWS_REGION }}
+
+      # 4. Amazon ECR（コンテナレジストリ）へログイン
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 5. 脅威検知Lambda用コンテナイメージをビルドしてECRへプッシュ
+      # ※ Lambda互換性のため linux/amd64 と --provenance=false を指定
+      # ※ IMMUTABLE設定のECRに対応するためコミットハッシュ（github.sha）をタグに使用
+      - name: Build, tag, and push Docker image to ECR
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --provenance=false \
+            -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG \
+            ./src/threat_scanner
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+      # 6. Terraformの実行環境をセットアップ（S3ネイティブロック対応バージョン）
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      # 7. Terraformの初期化・Workspace切替・構文検証・AWSリソースへの適用
+      - name: Terraform Init, Validate & Apply
+        working-directory: ./terraform
+        env:
+          TF_VAR_env: ${{ env.ENV }}
+          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_detector_image_tag: ${{ github.sha }}
+        run: |
+          terraform init
+          terraform workspace select -or-create ${{ env.ENV }}
+          terraform validate
+          terraform apply -var-file="../envs/${{ env.ENV }}.tfvars" -auto-approve
