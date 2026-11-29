@@ -113,9 +113,36 @@ aws s3api put-public-access-block \
   "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
 ~~~
 
-### 2. GitHub OIDC プロバイダおよび IAM ロールの作成
+### 2. GitHub OIDC プロバイダ登録と IAM ロールの作成（初回のみローカル実行）
 
-GitHub Actions からキーレスで AWS リソースを操作できるよう、AWS 側に GitHub の OIDC ID プロバイダ（`https://token.actions.githubusercontent.com`）およびデプロイ用 IAM ロールを作成します（`terraform/iam.tf` で管理している場合は初回のみローカルから `terraform apply` を実行して作成します）。
+本プロジェクトの `terraform/iam.tf` は、AWS アカウントに登録済みの GitHub OIDC プロバイダを `data` ソースで参照し、デプロイ用 IAM ロール（`aws_iam_role.github_actions`）を作成する設計になっています。
+
+#### ① GitHub OIDC ID プロバイダの登録（アカウント未登録の場合のみ）
+AWS アカウント（IAM > ID プロバイダ）に `token.actions.githubusercontent.com` が未登録の場合は、AWS CLI で一度だけ登録します。
+
+~~~bash
+aws iam create-open-id-connect-provider \
+  --url "https://token.actions.githubusercontent.com" \
+  --client-id-list "sts.amazonaws.com"
+~~~
+
+#### ② GitHub Actions 用 IAM ロールの先行作成
+初回は GitHub Actions からの自動デプロイがまだ実行できないため、ローカル環境（AWS CLI 認証済みの状態）から `terraform apply` でデプロイ用ロールのみ先に作成します。
+
+~~~bash
+cd terraform
+terraform init
+terraform workspace select -or-create dev
+
+# GitHub Actions 用の IAM ロールとポリシーのみ先行作成
+terraform apply \
+  -target=aws_iam_role.github_actions \
+  -target=aws_iam_role_policy_attachment.github_actions_admin \
+  -var-file="../envs/dev.tfvars"
+~~~
+
+#### ③ ワークフローのロール ARN 確認
+`.github/workflows/deploy.yml` の `role-to-assume` に、作成した IAM ロールの ARN（`arn:aws:iam::<AWS_ACCOUNT_ID>:role/aws-serverless-siem-dev-github-actions-role`）が設定されていることを確認してください。
 
 ### 3. GitHub Secrets の登録
 
@@ -131,18 +158,18 @@ GitHub リポジトリの **Settings > Secrets and variables > Actions > New rep
 
 ### CI/CD による自動デプロイ
 `main` ブランチへのプッシュをトリガーに、GitHub Actions（`.github/workflows/deploy.yml`）が以下の処理を自動実行します。
-1. `tfsec` による Terraform コードの静的セキュリティスキャン
-2. GitHub OIDC による AWS 認証および ECR ログイン
-3. 2つの Lambda 用 Docker イメージのビルド＆プッシュ（`--platform linux/amd64 --provenance=false`）
-4. Terraform Workspace（`dev`）の選択および `terraform apply` の実行
+1. `tfsec` による Terraform コードの静的セキュリティスキャン（`--minimum-severity HIGH`）
+2. GitHub OIDC による AWS 一時認証情報の取得および Amazon ECR ログイン
+3. 脅威検知 Lambda（`threat_scanner`）用 Docker イメージのビルド＆プッシュ（`--platform linux/amd64 --provenance=false` / `github.sha` タグ）
+4. Terraform（`1.10.5`）による `init`・Workspace（`dev`）選択・`validate`・`apply` の自動実行
 
 ~~~mermaid
 flowchart LR
     Dev["開発者<br/>(git push main)"] -->|トリガー| GHA["GitHub Actions<br/>(deploy.yml)"]
     GHA --> TFSec["1. tfsec 静的解析<br/>(--minimum-severity HIGH)"]
     TFSec --> OIDC["2. GitHub OIDC 認証<br/>(IAM Role 一時クレデンシャル取得)"]
-    OIDC --> ECR["3. Docker Build & Push<br/>(ECR / linux/amd64)"]
-    ECR --> TF["4. Terraform Apply<br/>(Workspace: dev / S3 Lock)"]
+    OIDC --> ECR["3. Docker Build & Push<br/>(threat_scanner / linux/amd64)"]
+    ECR --> TF["4. Terraform Apply<br/>(v1.10.5 / Workspace: dev)"]
 
     classDef git fill:#24292F,stroke:#fff,stroke-width:2px,color:#fff
     classDef sec fill:#E7157B,stroke:#232F3E,stroke-width:2px,color:#fff
