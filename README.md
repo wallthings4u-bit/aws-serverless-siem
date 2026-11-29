@@ -5,67 +5,32 @@ AWS のマネージドサービスを活用した、イベント駆動型サー�
 ## アーキテクチャ概要
 
 ```mermaid
-flowchart TB
-    subgraph Row1 [" "]
-        direction LR
-        subgraph Ingestion ["1. ログ生成・収集"]
-            direction TB
-            EB["<b>EventBridge Scheduler</b><br/>1時間ごとに定期実行 (rate: 1 hour)"]
-            L1["<b>Lambda: dummy_log_maker</b><br/>コンテナ実行 / 擬似ログ27件生成 (JSONL)"]
-            S3Raw[("<b>S3: Raw Bucket</b><br/>生ログ保管 / 7日で自動削除")]
+flowchart LR
+    EB["EventBridge<br/>(1時間ごと定期実行)"] --> L1["Lambda: dummy_log_maker<br/>(ログ生成)"]
+    L1 --> S3Raw[("S3: Raw Bucket<br/>(生ログ保存)")]
+    S3Raw -->|イベント通知| L2["Lambda: threat_scanner<br/>(脅威検知・Parquet変換)"]
+    L2 -->|脅威検知時| SNS["Amazon SNS<br/>(メール即時通知)"]
+    L2 -->|全ログ保存| S3DL[("S3: Data Lake<br/>(Parquet形式)")]
+    S3DL --- Glue["Glue / Athena<br/>(SQL分析)"]
 
-            EB ==>|定期トリガー| L1
-            L1 ==>|JSONL 出力| S3Raw
-        end
-
-        subgraph Detection ["2. 脅威検知・データ変換"]
-            direction TB
-            L2["<b>Lambda: threat_scanner</b><br/>コンテナ実行 / 脅威判定・Parquet変換"]
-            S3DL[("<b>S3: Data Lake Bucket</b><br/>Snappy圧縮 Parquet / 30〜90日保持")]
-
-            L2 ==>|Parquet 変換出力| S3DL
-        end
-
-        S3Raw ==>|S3 Event<br/>ObjectCreated| L2
-    end
-
-    subgraph Row2 [" "]
-        direction LR
-        subgraph Alerting ["3. アラート通知・監視"]
-            direction TB
-            SNS["<b>Amazon SNS</b><br/>メール即時アラート通知"]
-            CW["<b>CloudWatch Alarm</b><br/>Lambda エラー監視"]
-
-            CW -.->|異常検知時| SNS
-        end
-
-        subgraph Analytics ["4. サーバーレス SQL 分析"]
-            direction TB
-            Glue["<b>AWS Glue Data Catalog</b><br/>メタデータ管理 / Partition Projection"]
-            Athena["<b>Amazon Athena</b><br/>サーバーレス SQL クエリ分析"]
-
-            Glue ==>|スキーマ参照| Athena
-        end
-    end
-
-    %% 1段目から2段目への縦方向の配置固定とデータ連携
-    Row1 ~~~ Row2
-    L2 ==>|脅威検知時| SNS
-    S3DL ==>|パーティション連携| Glue
-
-    style Row1 fill:transparent,stroke:none
-    style Row2 fill:transparent,stroke:none
-
-    classDef compute fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
-    classDef storage fill:#3F8624,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
-    classDef messaging fill:#E7157B,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
-    classDef analytics fill:#8C4FFF,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
+    classDef compute fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:#fff
+    classDef storage fill:#3F8624,stroke:#232F3E,stroke-width:2px,color:#fff
+    classDef messaging fill:#E7157B,stroke:#232F3E,stroke-width:2px,color:#fff
+    classDef analytics fill:#8C4FFF,stroke:#232F3E,stroke-width:2px,color:#fff
 
     class EB,L1,L2 compute
     class S3Raw,S3DL storage
-    class SNS,CW messaging
-    class Glue,Athena analytics
+    class SNS messaging
+    class Glue analytics
 ```
+
+### 処理の流れ（動作順）
+
+1. **定期ログ生成**: EventBridge が `dummy_log_maker` を起動し、擬似ログを生成（27件 / JSON Lines）
+2. **生ログ保管**: 生成ログを S3 Raw バケットへ一時保存（ライフサイクルにより 7日後に自動削除）
+3. **脅威判定・変換**: S3 への格納（`ObjectCreated` イベント）をトリガーに `threat_scanner` が起動し、脅威をスキャン
+4. **アラート通知**: 脅威検知時に Amazon SNS でメール即時通知（Lambda エラー時は CloudWatch Alarm から通知）
+5. **レイク保存・分析**: Snappy 圧縮の Parquet 形式に変換して Data Lake に保存し、Glue（Partition Projection）と Athena で SQL 分析
 
 ## 主な特徴・設計ポイント
 
