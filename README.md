@@ -5,15 +5,46 @@ AWS のマネージドサービスを活用した、イベント駆動型サー�
 ## アーキテクチャ概要
 
 ```mermaid
-flowchart TD
-    EB["EventBridge Scheduler<br/>(1時間ごとに定期実行)"] -->|起動| L1["Lambda: dummy_log_maker<br/>(コンテナイメージ / 27件のJSONL生成)"]
-    L1 -->|ログ出力| S3Raw[("S3: Raw Bucket<br/>(7日で自動削除)")]
-    S3Raw -->|S3 Event Notification<br/>ObjectCreated| L2["Lambda: threat_scanner<br/>(コンテナイメージ / 脅威判定・変換)"]
-    L2 -->|脅威検知時| SNS["Amazon SNS<br/>(メール即時アラート)"]
-    CW["CloudWatch Alarm<br/>(Lambdaエラー監視)"] -.->|エラー検知時| SNS
-    L2 -->|全ログ変換| S3DL[("S3: Data Lake Bucket<br/>(Snappy圧縮 Parquet / 30〜90日保持)")]
-    S3DL --- Glue["AWS Glue Data Catalog<br/>(Partition Projection 設定済)"]
-    Glue -->|SQL分析| Athena["Amazon Athena"]
+flowchart LR
+    subgraph Ingestion ["1. ログ生成・収集"]
+        direction TB
+        EB["EventBridge Scheduler<br/>(1時間ごと定期実行)"] -->|起動| L1["Lambda: dummy_log_maker<br/>(コンテナ / 27件のJSONL)"]
+        L1 -->|PUT| S3Raw[("S3: Raw Bucket<br/>(7日自動削除)")]
+    end
+
+    subgraph Detection ["2. 脅威検知・データ変換"]
+        direction TB
+        L2["Lambda: threat_scanner<br/>(コンテナ / 脅威判定・Parquet変換)"]
+        S3DL[("S3: Data Lake Bucket<br/>(Snappy Parquet / 30-90日保持)")]
+        L2 -->|変換出力| S3DL
+    end
+
+    subgraph Alerting ["3. アラート通知・監視"]
+        direction TB
+        SNS["Amazon SNS<br/>(メール即時通知)"]
+        CW["CloudWatch Alarm<br/>(Lambdaエラー監視)"] -.->|異常時| SNS
+    end
+
+    subgraph Analytics ["4. サーバーレス分析"]
+        direction TB
+        Glue["AWS Glue Data Catalog<br/>(Partition Projection)"]
+        Athena["Amazon Athena<br/>(SQL分析)"]
+        Glue --> Athena
+    end
+
+    S3Raw -->|S3 Event<br/>ObjectCreated| L2
+    L2 -->|脅威検知時| SNS
+    S3DL --- Glue
+
+    classDef compute fill:#FF9900,stroke:#232F3E,color:#fff,font-weight:bold
+    classDef storage fill:#3F8624,stroke:#232F3E,color:#fff,font-weight:bold
+    classDef messaging fill:#E7157B,stroke:#232F3E,color:#fff,font-weight:bold
+    classDef analytics fill:#8C4FFF,stroke:#232F3E,color:#fff,font-weight:bold
+
+    class EB,L1,L2 compute
+    class S3Raw,S3DL storage
+    class SNS,CW messaging
+    class Glue,Athena analytics
 ```
 
 ## 主な特徴・設計ポイント
