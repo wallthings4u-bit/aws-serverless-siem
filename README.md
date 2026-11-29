@@ -4,26 +4,16 @@ AWS のマネージドサービスを活用した、イベント駆動型サー�
 
 ## アーキテクチャ概要
 
-```text
-[EventBridge Scheduler] (1時間ごとに定期実行)
-       │
-       ▼
-[Lambda: dummy_log_maker] (コンテナイメージ / 毎回27件のJSON Linesログ生成)
-       │
-       ▼
-[S3: Raw Bucket] (ライフサイクル: 7日で自動削除)
-       │  (S3 Event Notification: ObjectCreated)
-       ▼
-[Lambda: threat_scanner] (コンテナイメージ / 脅威判定・変換)
-       ├── 脅威検知時 ──▶ [Amazon SNS] ──▶ メール即時アラート通知
-       │                  (※Lambdaエラー時は CloudWatch Alarm から通知)
-       └── 全ログ変換 ──▶ [S3: Data Lake Bucket] (Snappy圧縮 Parquet / 30〜90日保持)
-                                │
-                                ▼
-                    [AWS Glue Data Catalog] (Partition Projection 設定済)
-                                │
-                                ▼
-                         [Amazon Athena] (サーバーレス SQL 分析)
+```mermaid
+flowchart TD
+    EB["EventBridge Scheduler<br/>(1時間ごとに定期実行)"] -->|起動| L1["Lambda: dummy_log_maker<br/>(コンテナイメージ / 27件のJSONL生成)"]
+    L1 -->|ログ出力| S3Raw[("S3: Raw Bucket<br/>(7日で自動削除)")]
+    S3Raw -->|S3 Event Notification<br/>ObjectCreated| L2["Lambda: threat_scanner<br/>(コンテナイメージ / 脅威判定・変換)"]
+    L2 -->|脅威検知時| SNS["Amazon SNS<br/>(メール即時アラート)"]
+    CW["CloudWatch Alarm<br/>(Lambdaエラー監視)"] -.->|エラー検知時| SNS
+    L2 -->|全ログ変換| S3DL[("S3: Data Lake Bucket<br/>(Snappy圧縮 Parquet / 30〜90日保持)")]
+    S3DL --- Glue["AWS Glue Data Catalog<br/>(Partition Projection 設定済)"]
+    Glue -->|SQL分析| Athena["Amazon Athena"]
 ```
 
 ## 主な特徴・設計ポイント
