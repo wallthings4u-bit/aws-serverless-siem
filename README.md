@@ -5,41 +5,59 @@ AWS のマネージドサービスを活用した、イベント駆動型サー�
 ## アーキテクチャ概要
 
 ```mermaid
-flowchart LR
-    subgraph Ingestion ["1. ログ生成・収集"]
-        direction TB
-        EB["EventBridge Scheduler<br/>(1時間ごと定期実行)"] -->|起動| L1["Lambda: dummy_log_maker<br/>(コンテナ / 27件のJSONL)"]
-        L1 -->|PUT| S3Raw[("S3: Raw Bucket<br/>(7日自動削除)")]
+flowchart TB
+    subgraph Upper [" "]
+        direction LR
+        subgraph Ingestion ["1. ログ生成・収集"]
+            direction TB
+            EB["<b>EventBridge Scheduler</b><br/>1時間ごとに定期実行 (rate: 1 hour)"]
+            L1["<b>Lambda: dummy_log_maker</b><br/>コンテナ実行 / 擬似ログ27件生成 (JSONL)"]
+            S3Raw[("<b>S3: Raw Bucket</b><br/>生ログ保管 / 7日で自動削除")]
+
+            EB ==>|定期トリガー| L1
+            L1 ==>|JSONL 出力| S3Raw
+        end
+
+        subgraph Detection ["2. 脅威検知・データ変換"]
+            direction TB
+            L2["<b>Lambda: threat_scanner</b><br/>コンテナ実行 / 脅威判定・Parquet変換"]
+            S3DL[("<b>S3: Data Lake Bucket</b><br/>Snappy圧縮 Parquet / 30〜90日保持")]
+
+            L2 ==>|Parquet 変換出力| S3DL
+        end
+
+        S3Raw ==>|S3 Event<br/>ObjectCreated| L2
     end
 
-    subgraph Detection ["2. 脅威検知・データ変換"]
-        direction TB
-        L2["Lambda: threat_scanner<br/>(コンテナ / 脅威判定・Parquet変換)"]
-        S3DL[("S3: Data Lake Bucket<br/>(Snappy Parquet / 30-90日保持)")]
-        L2 -->|変換出力| S3DL
+    subgraph Lower [" "]
+        direction LR
+        subgraph Alerting ["3. アラート通知・監視"]
+            direction TB
+            SNS["<b>Amazon SNS</b><br/>メール即時アラート通知"]
+            CW["<b>CloudWatch Alarm</b><br/>Lambda エラー監視"]
+
+            CW -.->|異常検知時| SNS
+        end
+
+        subgraph Analytics ["4. サーバーレス SQL 分析"]
+            direction TB
+            Glue["<b>AWS Glue Data Catalog</b><br/>メタデータ管理 / Partition Projection"]
+            Athena["<b>Amazon Athena</b><br/>サーバーレス SQL クエリ分析"]
+
+            Glue ==>|スキーマ参照| Athena
+        end
     end
 
-    subgraph Alerting ["3. アラート通知・監視"]
-        direction TB
-        SNS["Amazon SNS<br/>(メール即時通知)"]
-        CW["CloudWatch Alarm<br/>(Lambdaエラー監視)"] -.->|異常時| SNS
-    end
+    L2 ==>|脅威検知時| SNS
+    S3DL ==>|パーティション連携| Glue
 
-    subgraph Analytics ["4. サーバーレス分析"]
-        direction TB
-        Glue["AWS Glue Data Catalog<br/>(Partition Projection)"]
-        Athena["Amazon Athena<br/>(SQL分析)"]
-        Glue --> Athena
-    end
+    style Upper fill:transparent,stroke:none
+    style Lower fill:transparent,stroke:none
 
-    S3Raw -->|S3 Event<br/>ObjectCreated| L2
-    L2 -->|脅威検知時| SNS
-    S3DL --- Glue
-
-    classDef compute fill:#FF9900,stroke:#232F3E,color:#fff,font-weight:bold
-    classDef storage fill:#3F8624,stroke:#232F3E,color:#fff,font-weight:bold
-    classDef messaging fill:#E7157B,stroke:#232F3E,color:#fff,font-weight:bold
-    classDef analytics fill:#8C4FFF,stroke:#232F3E,color:#fff,font-weight:bold
+    classDef compute fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
+    classDef storage fill:#3F8624,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
+    classDef messaging fill:#E7157B,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
+    classDef analytics fill:#8C4FFF,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
 
     class EB,L1,L2 compute
     class S3Raw,S3DL storage
