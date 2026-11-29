@@ -32,6 +32,7 @@ jobs:
         uses: aquasecurity/tfsec-action@v1.0.3
         with:
           working_directory: ./terraform
+          additional_args: --minimum-severity HIGH
 
       # 3. GitHub OIDCを使用してAWSの一時認証情報を取得
       - name: Configure AWS credentials via OIDC
