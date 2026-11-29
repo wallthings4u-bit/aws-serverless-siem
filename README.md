@@ -6,7 +6,7 @@ AWS のマネージドサービスを活用した、イベント駆動型サー�
 
 ```mermaid
 flowchart TB
-    subgraph Upper [" "]
+    subgraph Row1 [" "]
         direction LR
         subgraph Ingestion ["1. ログ生成・収集"]
             direction TB
@@ -29,7 +29,7 @@ flowchart TB
         S3Raw ==>|S3 Event<br/>ObjectCreated| L2
     end
 
-    subgraph Lower [" "]
+    subgraph Row2 [" "]
         direction LR
         subgraph Alerting ["3. アラート通知・監視"]
             direction TB
@@ -48,11 +48,13 @@ flowchart TB
         end
     end
 
+    %% 1段目から2段目への縦方向の配置固定とデータ連携
+    Row1 ~~~ Row2
     L2 ==>|脅威検知時| SNS
     S3DL ==>|パーティション連携| Glue
 
-    style Upper fill:transparent,stroke:none
-    style Lower fill:transparent,stroke:none
+    style Row1 fill:transparent,stroke:none
+    style Row2 fill:transparent,stroke:none
 
     classDef compute fill:#FF9900,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
     classDef storage fill:#3F8624,stroke:#232F3E,stroke-width:2px,color:#fff,padding:12px
