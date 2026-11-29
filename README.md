@@ -200,10 +200,10 @@ GitHub Actions を経由せずローカルから直接デプロイする場合�
    Docker を起動した状態で以下を実行します。
    ```bash
    terraform apply -target=aws_ecr_repository.threat_scanner -var-file="../envs/dev.tfvars"
-   ECR_REPO=\$(terraform output -raw ecr_repository_url)
-   aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin "\${ECR_REPO}"
-   docker build --platform linux/amd64 --provenance=false -t "\${ECR_REPO}:latest" ../src/threat_scanner
-   docker push "\${ECR_REPO}:latest"
+   ECR_REPO=$(terraform output -raw ecr_repository_url)
+   aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin "${ECR_REPO}"
+   docker build --platform linux/amd64 --provenance=false -t "${ECR_REPO}:latest" ../src/threat_scanner
+   docker push "${ECR_REPO}:latest"
    ```
 
 3. **全リソースの作成**
