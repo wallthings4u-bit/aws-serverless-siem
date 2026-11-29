@@ -73,6 +73,7 @@ resource "aws_iam_role_policy_attachment" "lambda_dummy_log_maker_basic" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
 
+#tfsec:ignore:aws-iam-no-policy-wildcards 生ログ専用バケットへのPutObjectはAWS仕様上/*指定が必須のため許容
 resource "aws_iam_role_policy" "lambda_dummy_log_maker_s3" {
   name = "${local.name_prefix}-dummy-log-maker-s3-policy"
   role = aws_iam_role.lambda_dummy_log_maker.id

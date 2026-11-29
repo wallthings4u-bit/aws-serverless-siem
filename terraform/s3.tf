@@ -13,6 +13,7 @@ resource "aws_s3_bucket_versioning" "raw_logs" {
   }
 }
 
+#tfsec:ignore:aws-s3-encryption-customer-key FinOpsの観点からKMS固定費を回避しSSE-S3暗号化を採用
 resource "aws_s3_bucket_server_side_encryption_configuration" "raw_logs" {
   bucket = aws_s3_bucket.raw_logs.id
   rule {
@@ -61,6 +62,7 @@ resource "aws_s3_bucket_versioning" "datalake" {
   }
 }
 
+#tfsec:ignore:aws-s3-encryption-customer-key FinOpsの観点からKMS固定費を回避しSSE-S3暗号化を採用
 resource "aws_s3_bucket_server_side_encryption_configuration" "datalake" {
   bucket = aws_s3_bucket.datalake.id
   rule {

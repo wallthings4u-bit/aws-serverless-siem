@@ -1,6 +1,8 @@
 # ==============================================================================
 # 1. 脅威検知・システム異常通知用 SNS トピック
 # ==============================================================================
+
+#tfsec:ignore:aws-sns-topic-encryption-use-cmk FinOpsの観点からKMS固定費を回避しAWSマネージドキーを採用
 resource "aws_sns_topic" "threat_alert" {
   name              = "${local.name_prefix}-threat-alert"
   kms_master_key_id = "alias/aws/sns"
